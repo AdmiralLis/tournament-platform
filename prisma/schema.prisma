@@ -1,0 +1,126 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+/// Игрок — участник команд. Может состоять в нескольких командах (например, в разных дисциплинах),
+/// поэтому связь с командами идёт через TeamMember.
+model Player {
+  id        String   @id @default(cuid())
+  nickname  String   @unique
+  realName  String?
+  discord   String?
+  telegram  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  teams TeamMember[]
+}
+
+/// Команда. Состав хранится в TeamMember, участие в турнирах — в TournamentTeam.
+model Team {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  tag       String?
+  logoUrl   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members     TeamMember[]
+  tournaments TournamentTeam[]
+
+  matchesAsTeam1 Match[] @relation("MatchTeam1")
+  matchesAsTeam2 Match[] @relation("MatchTeam2")
+  matchesWon     Match[] @relation("MatchWinner")
+}
+
+/// Состав команды: какой игрок в какой команде и на какой роли.
+model TeamMember {
+  id        String   @id @default(cuid())
+  teamId    String
+  playerId  String
+  role      String? // "IGL", "AWPer", "Support", "Coach", ...
+  isCaptain Boolean  @default(false)
+  joinedAt  DateTime @default(now())
+
+  team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, playerId])
+}
+
+/// Турнир. status: DRAFT | REGISTRATION | ACTIVE | FINISHED | CANCELLED
+model Tournament {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  description String?
+  game        String?
+  status      String    @default("DRAFT")
+  format      String    @default("SINGLE_ELIMINATION") // SINGLE_ELIMINATION | DOUBLE_ELIMINATION
+  matchFormat String    @default("BO3")               // формат по умолчанию: BO1 | BO3 | BO5
+  maxTeams    Int?
+  startDate   DateTime?
+  endDate     DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  teams   TournamentTeam[]
+  matches Match[]
+}
+
+/// Участие команды в турнире: посев (seed), статус участия.
+model TournamentTeam {
+  id           String   @id @default(cuid())
+  tournamentId String
+  teamId       String
+  seed         Int?
+  status       String   @default("REGISTERED") // REGISTERED | CONFIRMED | CHECKED_IN | DISQUALIFIED
+  createdAt    DateTime @default(now())
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  team       Team       @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([tournamentId, teamId])
+}
+
+/// Матч сетки. round — номер раунда (1 = первый раунд), position — позиция матча внутри раунда.
+/// nextMatchId — куда идёт победитель (для построения сетки), winnerId — победитель.
+model Match {
+  id           String   @id @default(cuid())
+  tournamentId String
+  round        Int
+  position     Int
+
+  team1Id String?
+  team2Id String?
+
+  score1 Int?
+  score2 Int?
+
+  format String @default("BO3") // BO1 | BO3 | BO5
+
+  winnerId    String?
+  nextMatchId String?
+
+  scheduledAt DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  team1  Team? @relation("MatchTeam1", fields: [team1Id], references: [id])
+  team2  Team? @relation("MatchTeam2", fields: [team2Id], references: [id])
+  winner Team? @relation("MatchWinner", fields: [winnerId], references: [id])
+
+  nextMatch       Match?  @relation("BracketNext", fields: [nextMatchId], references: [id])
+  previousMatches Match[] @relation("BracketNext")
+
+  @@unique([tournamentId, round, position])
+  @@index([tournamentId])
+}
