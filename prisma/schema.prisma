@@ -124,3 +124,29 @@ model Match {
   @@unique([tournamentId, round, position])
   @@index([tournamentId])
 }
+
+/// Новость клуба. status: DRAFT | PUBLISHED.
+/// coverUrl — пока просто URL картинки (загрузки файлов в проекте нет).
+model News {
+  id          String    @id @default(cuid())
+  slug        String    @unique
+  title       String
+  excerpt     String
+  body        String
+  coverUrl    String?
+  status      String    @default("DRAFT")
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, publishedAt])
+}
+
+/// Настройки сайта: простые пары «ключ — значение», чтобы организатор менял
+/// содержимое из админки, а не правкой кода. Сейчас здесь лежат ссылки клуба.
+/// Если ключа нет в базе — используется значение по умолчанию из src/lib/club-links.ts.
+model SiteSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}

@@ -1,4 +1,4 @@
-# Турнирная платформа (этап 1 — каркас)
+# 2EASY — турнирная платформа
 
 Next.js (App Router, TypeScript, Tailwind CSS) + Prisma + SQLite.
 
@@ -6,20 +6,40 @@ Next.js (App Router, TypeScript, Tailwind CSS) + Prisma + SQLite.
 
 ```bash
 npm install                 # зависимости
-npx prisma migrate dev      # применить миграции (или: npm run prisma:migrate)
-npm run prisma:seed         # тестовые данные: 8 команд по 5 игроков + 1 турнир (DRAFT)
+npx prisma migrate deploy   # применить миграции (без сброса базы)
+npm run prisma:seed         # тестовые данные (опционально)
 npm run dev                 # http://localhost:3000
 ```
 
-Если нужно начать с чистой базы: `npm run db:reset` (сброс + миграции + сид).
+Другие команды:
+
+```bash
+npm run build               # production-сборка
+npm run prisma:migrate      # создать миграцию при изменении schema.prisma
+npm run db:reset            # СБРОС базы: удаляет данные и накатывает миграции заново
+```
+
+`npm run db:reset` удаляет все данные. Перед ним делайте копию: `cp prisma/dev.db prisma/dev.db.backup`.
 
 ## Страницы
 
-- `/` — главная
-- `/tournaments` — турниры
-- `/archive` — архив
-- `/winners` — победители
-- `/admin` — админка (HTTP Basic Auth)
+Публичные:
+
+- `/` — главная: актуальные турниры + последние опубликованные новости
+- `/tournaments` — турниры (идут, набор, скоро, завершённые)
+- `/tournaments/[slug]` — страница турнира: участники, матчи, сетка
+- `/news` — список опубликованных новостей
+- `/news/[slug]` — отдельная новость
+- `/archive` — завершённые турниры по годам
+- `/winners` — победители турниров
+
+Админка (только для организаторов):
+
+- `/admin/login` — вход
+- `/admin` — сводка
+- `/admin/news` — новости: создание, правка, удаление, черновик/публикация
+- `/admin/tournaments` — статус турниров (черновик скрыт от публики)
+- `/admin/settings` — ссылки клуба (Telegram, VK, страница клуба)
 
 ## Доступ в админку
 
@@ -28,12 +48,29 @@ npm run dev                 # http://localhost:3000
 ```
 ADMIN_USER="admin"
 ADMIN_PASSWORD="change-me-please"
+SESSION_SECRET="длинная-случайная-строка"
 ```
+
+`SESSION_SECRET` подписывает cookie сессии — на сервере обязательно замените его на свой.
+Публичной регистрации нет. Все страницы `/admin/*` закрыты middleware, а серверные действия
+дополнительно проверяют сессию (`requireAdmin`).
 
 `.env` и файл базы `prisma/dev.db` в Git не попадают (см. `.gitignore`).
 Для нового окружения скопируйте `.env.example` в `.env` и смените пароль.
 
+## Логотип
+
+Файл: `public/brand/2easy-logo.png` — белый вордмарк на прозрачном фоне, PNG.
+Если файла нет, шапка и футер показывают текстовый `2EASY` вместо пустого места.
+
+## Данные
+
+- База: SQLite (`prisma/dev.db`), ORM — Prisma, схема в `prisma/schema.prisma`.
+- Модели: `Player`, `Team`, `TeamMember`, `Tournament`, `TournamentTeam`, `Match`, `News`, `SiteSetting`.
+- Обложка новости — пока просто URL (`coverUrl`), загрузки файлов на сервер нет.
+
 ## Статус
 
-- Этап 1 — каркас проекта готов.
-- Далее — вывод турниров и команд из базы на страницы.
+- Этап 1 — каркас (турниры, команды, база).
+- Этап 1.1 — админка для новостей, ссылки клуба, логотип, публичные разделы новостей и турниров.
+- Далее — заявки команд на турниры, редактор сетки и матчей в админке, загрузка обложек.

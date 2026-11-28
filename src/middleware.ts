@@ -1,43 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ADMIN_COOKIE, isValidSession } from "@/lib/session";
 
-const REALM = 'Basic realm="Admin", charset="UTF-8"';
+/** Закрывает /admin: пускает только с валидной сессией, остальных — на форму входа. */
+export async function middleware(req: NextRequest) {
+  const { pathname } = req.nextUrl;
 
-function unauthorized() {
-  return new NextResponse("Требуется авторизация", {
-    status: 401,
-    headers: { "WWW-Authenticate": REALM },
-  });
-}
-
-export function middleware(req: NextRequest) {
-  const user = process.env.ADMIN_USER;
-  const password = process.env.ADMIN_PASSWORD;
-
-  // Если доступ не настроен — не пускаем никого (fail closed).
-  if (!user || !password) {
-    return new NextResponse(
-      "Доступ в админку не настроен: задайте ADMIN_USER и ADMIN_PASSWORD в .env",
-      { status: 500 },
-    );
+  // Сама страница входа должна быть доступна без сессии.
+  if (pathname === "/admin/login" || pathname.startsWith("/admin/login/")) {
+    return NextResponse.next();
   }
 
-  const header = req.headers.get("authorization");
-  if (!header?.startsWith("Basic ")) return unauthorized();
-
-  let decoded = "";
-  try {
-    decoded = atob(header.slice("Basic ".length));
-  } catch {
-    return unauthorized();
+  const token = req.cookies.get(ADMIN_COOKIE)?.value;
+  if (await isValidSession(token)) {
+    return NextResponse.next();
   }
 
-  const sep = decoded.indexOf(":");
-  const givenUser = sep === -1 ? "" : decoded.slice(0, sep);
-  const givenPassword = sep === -1 ? "" : decoded.slice(sep + 1);
-
-  if (givenUser !== user || givenPassword !== password) return unauthorized();
-
-  return NextResponse.next();
+  const loginUrl = req.nextUrl.clone();
+  loginUrl.pathname = "/admin/login";
+  loginUrl.search = "";
+  return NextResponse.redirect(loginUrl);
 }
 
 export const config = {
