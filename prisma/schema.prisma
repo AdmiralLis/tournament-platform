@@ -1,3 +1,13 @@
+// Схема данных платформы 2EASY.
+//
+// Ограничения SQLite, которые важны при чтении этой схемы:
+//   * enum не поддерживается — все статусы хранятся строками String,
+//     допустимые значения описаны в src/lib/domain/enums.ts;
+//   * скалярные массивы (String[]) не поддерживаются — роли игрока
+//     вынесены в отдельную таблицу PlayerRole;
+//   * JSON-поля хранятся как String и разбираются через helpers из
+//     src/lib/domain/json.ts.
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -7,126 +17,326 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-/// Игрок — участник команд. Может состоять в нескольких командах (например, в разных дисциплинах),
-/// поэтому связь с командами идёт через TeamMember.
+// ============ ПОЛЬЗОВАТЕЛИ ============
+
+/// Аккаунт организатора. До этапа 6 вход идёт по паролю из переменных
+/// окружения, модель нужна заранее: на неё ссылаются TournamentAccess
+/// и журнал действий.
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String?
+  displayName  String?
+  role         String   @default("ORGANIZER") // OWNER | ADMIN | ORGANIZER | VIEWER
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  access TournamentAccess[]
+}
+
+// ============ ИГРОКИ ============
+
+/// Игрок — постоянная сущность клуба, живёт вне турниров.
+/// MMR и часы здесь актуальные, а исторические значения фиксируются
+/// в снимке участия (TournamentParticipant) и в PlayerRatingHistory.
 model Player {
-  id        String   @id @default(cuid())
-  nickname  String   @unique
-  realName  String?
-  discord   String?
-  telegram  String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String    @id @default(cuid())
+  nickname     String    @unique
+  displayName  String?
+  realName     String?
+  telegram     String?   @unique
+  steamId      String?   @unique
+  dotabuffUrl  String?
+  mmr          Int?
+  mmrUpdatedAt DateTime?
+  hours        Int?
+  isRegistered Boolean   @default(false)
+  isActive     Boolean   @default(true)
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-  teams TeamMember[]
+  roles          PlayerRole[]
+  mmrHistory     PlayerRatingHistory[]
+  participations TournamentParticipant[]
+
+  @@index([isActive])
+  @@index([mmr])
 }
 
-/// Команда. Состав хранится в TeamMember, участие в турнирах — в TournamentTeam.
-model Team {
-  id        String   @id @default(cuid())
-  name      String   @unique
-  tag       String?
-  logoUrl   String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+/// Позиции игрока. priority = 0 — основная, далее по убыванию приоритета.
+model PlayerRole {
+  id       String @id @default(cuid())
+  playerId String
+  position Int
+  priority Int    @default(0)
+  player   Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
 
-  members     TeamMember[]
-  tournaments TournamentTeam[]
-
-  matchesAsTeam1 Match[] @relation("MatchTeam1")
-  matchesAsTeam2 Match[] @relation("MatchTeam2")
-  matchesWon     Match[] @relation("MatchWinner")
+  @@unique([playerId, position])
+  @@index([position, priority])
 }
 
-/// Состав команды: какой игрок в какой команде и на какой роли.
-model TeamMember {
+/// История изменений MMR, часов и ролей. Нужна для честной статистики
+/// вида «MMR на момент турнира».
+model PlayerRatingHistory {
   id        String   @id @default(cuid())
-  teamId    String
   playerId  String
-  role      String? // "IGL", "AWPer", "Support", "Coach", ...
-  isCaptain Boolean  @default(false)
-  joinedAt  DateTime @default(now())
+  mmr       Int?
+  hours     Int?
+  rolesJson String?
+  source    String // MANUAL | IMPORT | LINKED
+  changedBy String?
+  createdAt DateTime @default(now())
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
 
-  team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
-  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
-
-  @@unique([teamId, playerId])
+  @@index([playerId, createdAt])
 }
 
-/// Турнир. status: DRAFT | REGISTRATION | ACTIVE | FINISHED | CANCELLED
+// ============ ТУРНИР ============
+
+/// Турнир. status: DRAFT | REGISTRATION | ONGOING | FINISHED | CANCELLED.
+/// format: SINGLE_ELIM | DOUBLE_ELIM | ROUND_ROBIN | GROUPS_PLAYOFF |
+///         MIX_SESSION | CAPTAINS_DRAFT.
 model Tournament {
   id          String    @id @default(cuid())
-  name        String
   slug        String    @unique
+  title       String
+  subtitle    String?
   description String?
   game        String?
+  format      String    @default("SINGLE_ELIM")
   status      String    @default("DRAFT")
-  format      String    @default("SINGLE_ELIMINATION") // SINGLE_ELIMINATION | DOUBLE_ELIMINATION
-  matchFormat String    @default("BO3")               // формат по умолчанию: BO1 | BO3 | BO5
+  matchFormat String    @default("BO1")
   maxTeams    Int?
   startDate   DateTime?
   endDate     DateTime?
+  settings    String    @default("{}")
+  seed        String?
+  version     Int       @default(1)
+  isPublic    Boolean   @default(true)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  teams   TournamentTeam[]
-  matches Match[]
+  participants TournamentParticipant[]
+  teams        TournamentTeam[]
+  groups       Group[]
+  stages       Stage[]
+  matches      Match[]
+  snapshots    Snapshot[]
+  auditLogs    AuditLog[]
+  access       TournamentAccess[]
 }
 
-/// Участие команды в турнире: посев (seed), статус участия.
+/// Участие игрока в турнире. MMR и часы фиксируются снимком на момент входа,
+/// чтобы сыгранный год назад турнир оставался исторически корректным.
+model TournamentParticipant {
+  id           String @id @default(cuid())
+  tournamentId String
+  playerId     String
+
+  mmrSnapshot   Int?
+  hoursSnapshot Int?
+  rolesSnapshot String?
+
+  seed              Int?
+  status            String  @default("ACTIVE") // ACTIVE | WITHDRAWN | REPLACED | LATE_ENTRY | DISQUALIFIED
+  joinedAt          DateTime @default(now())
+  joinedAfterStart  Boolean @default(false)
+  replacedById      String?
+
+  teamId  String?
+  groupId String?
+
+  tournament Tournament      @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  player     Player          @relation(fields: [playerId], references: [id])
+  team       TournamentTeam? @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  group      Group?          @relation(fields: [groupId], references: [id], onDelete: SetNull)
+
+  @@unique([tournamentId, playerId])
+  @@index([tournamentId, status])
+}
+
+/// Команда внутри турнира — не глобальная сущность клуба, а временный состав.
 model TournamentTeam {
   id           String   @id @default(cuid())
   tournamentId String
-  teamId       String
+  name         String
+  captainId    String?
+  groupId      String?
   seed         Int?
-  status       String   @default("REGISTERED") // REGISTERED | CONFIRMED | CHECKED_IN | DISQUALIFIED
+  strength     Float?
   createdAt    DateTime @default(now())
 
-  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
-  team       Team       @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  tournament Tournament              @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  group      Group?                  @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  members    TournamentParticipant[]
 
-  @@unique([tournamentId, teamId])
-}
+  matchesAsTeamA Match[] @relation("MatchTeamA")
+  matchesAsTeamB Match[] @relation("MatchTeamB")
+  matchesWon     Match[] @relation("MatchWinner")
 
-/// Матч сетки. round — номер раунда (1 = первый раунд), position — позиция матча внутри раунда.
-/// nextMatchId — куда идёт победитель (для построения сетки), winnerId — победитель.
-model Match {
-  id           String   @id @default(cuid())
-  tournamentId String
-  round        Int
-  position     Int
-
-  team1Id String?
-  team2Id String?
-
-  score1 Int?
-  score2 Int?
-
-  format String @default("BO3") // BO1 | BO3 | BO5
-
-  winnerId    String?
-  nextMatchId String?
-
-  scheduledAt DateTime?
-  finishedAt  DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-
-  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
-
-  team1  Team? @relation("MatchTeam1", fields: [team1Id], references: [id])
-  team2  Team? @relation("MatchTeam2", fields: [team2Id], references: [id])
-  winner Team? @relation("MatchWinner", fields: [winnerId], references: [id])
-
-  nextMatch       Match?  @relation("BracketNext", fields: [nextMatchId], references: [id])
-  previousMatches Match[] @relation("BracketNext")
-
-  @@unique([tournamentId, round, position])
   @@index([tournamentId])
 }
 
+// ============ ГРУППЫ И СТАДИИ ============
+
+/// Группа внутри турнира. Имя таблицы переименовано: GROUP — зарезервированное
+/// слово в SQL, и в сырых запросах это создаёт лишние проблемы.
+model Group {
+  id           String @id @default(cuid())
+  tournamentId String
+  name         String
+  order        Int    @default(0)
+  advanceCount Int    @default(2)
+
+  tournament   Tournament              @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  participants TournamentParticipant[]
+  teams        TournamentTeam[]
+
+  @@unique([tournamentId, name])
+  @@map("TournamentGroup")
+}
+
+/// Стадия турнира: групповой этап, сетка, round robin.
+/// status: PENDING | ACTIVE | VOID | DONE.
+model Stage {
+  id           String    @id @default(cuid())
+  tournamentId String
+  type         String // GROUP | SINGLE_ELIM | DOUBLE_ELIM | ROUND_ROBIN
+  name         String
+  order        Int
+  status       String    @default("PENDING")
+  config       String    @default("{}")
+  voidedAt     DateTime?
+  voidReason   String?
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  matches    Match[]
+
+  @@index([tournamentId, order])
+}
+
+// ============ МАТЧИ ============
+
+/// Матч стадии. winnerId и nextMatchId образуют граф сетки, по которому
+/// идёт каскадный пересчёт при правке счёта.
+model Match {
+  id           String  @id @default(cuid())
+  tournamentId String
+  stageId      String
+  round        Int
+  slot         Int
+  isLosers     Boolean @default(false)
+
+  bestOf  Int     @default(1)
+  teamAId String?
+  teamBId String?
+
+  /// Подписи участников, пока команды не определены:
+  /// «Победитель группы A (1 место)».
+  slotALabel String?
+  slotBLabel String?
+
+  scoreA   Int?
+  scoreB   Int?
+  winnerId String?
+  status   String  @default("PENDING") // PENDING | LIVE | DONE | WALKOVER | VOID
+
+  nextMatchId      String?
+  nextMatchSlot    String? // "A" | "B"
+  loserNextMatchId String?
+
+  /// Ручное переопределение участников отключает авто-продвижение,
+  /// чтобы организатор мог поправить сетку и не потерять правку.
+  manualOverride Boolean   @default(false)
+
+  scheduledAt DateTime?
+  playedAt    DateTime?
+  editedAt    DateTime?
+  editedBy    String?
+  note        String?
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  stage      Stage      @relation(fields: [stageId], references: [id], onDelete: Cascade)
+
+  teamA  TournamentTeam? @relation("MatchTeamA", fields: [teamAId], references: [id], onDelete: SetNull)
+  teamB  TournamentTeam? @relation("MatchTeamB", fields: [teamBId], references: [id], onDelete: SetNull)
+  winner TournamentTeam? @relation("MatchWinner", fields: [winnerId], references: [id], onDelete: SetNull)
+
+  nextMatch       Match?  @relation("MatchNext", fields: [nextMatchId], references: [id], onDelete: SetNull)
+  previousMatches Match[] @relation("MatchNext")
+
+  loserNextMatch         Match?  @relation("MatchLoserNext", fields: [loserNextMatchId], references: [id], onDelete: SetNull)
+  loserPreviousMatches   Match[] @relation("MatchLoserNext")
+
+  @@unique([stageId, round, slot, isLosers])
+  @@index([tournamentId, round])
+  @@index([stageId, round, slot])
+}
+
+// ============ ИСТОРИЯ: СНАПШОТЫ И АУДИТ ============
+
+/// Полный срез состояния турнира. Восстановление среза и есть откат.
+model Snapshot {
+  id           String   @id @default(cuid())
+  tournamentId String
+  label        String
+  reason       String? // ROLLBACK | SCORE_EDIT | SHUFFLE | MANUAL | STAGE_VOID
+  version      Int
+  state        String
+  checksum     String
+  isAuto       Boolean  @default(true)
+  createdBy    String?
+  createdAt    DateTime @default(now())
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  @@index([tournamentId, createdAt])
+}
+
+/// Журнал действий. Пишется всегда, не удаляется никогда.
+model AuditLog {
+  id           String   @id @default(cuid())
+  tournamentId String?
+  actorId      String?
+  actorType    String   @default("ADMIN") // ADMIN | ORGANIZER | SYSTEM
+  action       String
+  entityType   String // MATCH | PARTICIPANT | TEAM | STAGE | SHUFFLE | TOURNAMENT
+  entityId     String?
+  beforeJson   String?
+  afterJson    String?
+  metaJson     String?
+  ip           String?
+  createdAt    DateTime @default(now())
+
+  tournament Tournament? @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  @@index([tournamentId, createdAt])
+  @@index([action])
+}
+
+// ============ ДОСТУП ============
+
+/// Точечный доступ организатора к конкретному турниру.
+/// level: OWNER | EDITOR | SCORER | VIEWER.
+model TournamentAccess {
+  id           String   @id @default(cuid())
+  tournamentId String
+  userId       String
+  level        String   @default("EDITOR")
+  createdAt    DateTime @default(now())
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tournamentId, userId])
+}
+
+// ============ САЙТ ============
+
 /// Новость клуба. status: DRAFT | PUBLISHED.
-/// coverUrl — пока просто URL картинки (загрузки файлов в проекте нет).
+/// coverUrl — пока просто URL картинки, загрузки файлов в проекте нет.
 model News {
   id          String    @id @default(cuid())
   slug        String    @unique
@@ -143,8 +353,8 @@ model News {
 }
 
 /// Настройки сайта: простые пары «ключ — значение», чтобы организатор менял
-/// содержимое из админки, а не правкой кода. Сейчас здесь лежат ссылки клуба.
-/// Если ключа нет в базе — используется значение по умолчанию из src/lib/club-links.ts.
+/// содержимое из админки, а не правкой кода. Сейчас здесь ссылки клуба.
+/// Если ключа нет в базе — используется значение по умолчанию из club-links.ts.
 model SiteSetting {
   key       String   @id
   value     String

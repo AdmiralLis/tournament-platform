@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/prisma";
 
-const ALLOWED_STATUSES = ["DRAFT", "REGISTRATION", "ACTIVE", "FINISHED", "CANCELLED"] as const;
+const ALLOWED_STATUSES = ["DRAFT", "REGISTRATION", "ONGOING", "FINISHED", "CANCELLED"] as const;
 
 /** Смена статуса турнира: DRAFT скрыт от публики, остальные видны в /tournaments и /archive. */
 export async function updateTournamentStatus(formData: FormData) {

@@ -16,8 +16,10 @@ export default async function HomePage() {
   }
 
   // На главной — сначала то, что актуально: активные и открытые наборы.
-  const priority = tournaments.filter((t) => t.status === "ACTIVE" || t.status === "REGISTRATION");
-  const upcoming = tournaments.filter((t) => t.status !== "ACTIVE" && t.status !== "REGISTRATION" && t.status !== "FINISHED" && t.status !== "CANCELLED");
+  // ONGOING — каноничный статус; ACTIVE — алиас для старых записей.
+  const isLive = (status: string) => status === "ONGOING" || status === "ACTIVE";
+  const priority = tournaments.filter((t) => isLive(t.status) || t.status === "REGISTRATION");
+  const upcoming = tournaments.filter((t) => !isLive(t.status) && t.status !== "REGISTRATION" && t.status !== "FINISHED" && t.status !== "CANCELLED");
   const highlight = [...priority, ...upcoming].slice(0, 3);
 
   return (

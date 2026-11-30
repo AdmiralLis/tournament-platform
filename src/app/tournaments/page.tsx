@@ -12,9 +12,11 @@ export default async function TournamentsPage() {
     tournaments = [];
   }
 
-  const live = tournaments.filter((t) => t.status === "ACTIVE");
+  // ONGOING — каноничный статус «Идёт сейчас»; ACTIVE оставлен как алиас для старых записей.
+  const isLive = (status: string) => status === "ONGOING" || status === "ACTIVE";
+  const live = tournaments.filter((t) => isLive(t.status));
   const open = tournaments.filter((t) => t.status === "REGISTRATION");
-  const upcoming = tournaments.filter((t) => t.startDate && t.startDate > new Date() && t.status !== "ACTIVE" && t.status !== "FINISHED");
+  const upcoming = tournaments.filter((t) => t.startDate && t.startDate > new Date() && !isLive(t.status) && t.status !== "FINISHED");
   const finished = tournaments.filter((t) => t.status === "FINISHED" || t.status === "CANCELLED");
 
   // Турнир из набора с будущей датой не должен дублироваться в «Предстоящих».

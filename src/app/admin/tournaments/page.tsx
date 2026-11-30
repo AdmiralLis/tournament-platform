@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 const STATUS_OPTIONS = [
   { value: "DRAFT", label: "Черновик (скрыт)" },
   { value: "REGISTRATION", label: "Регистрация открыта" },
-  { value: "ACTIVE", label: "Идёт сейчас" },
+  { value: "ONGOING", label: "Идёт сейчас" },
   { value: "FINISHED", label: "Завершён" },
   { value: "CANCELLED", label: "Отменён" },
 ];
@@ -76,7 +76,7 @@ export default async function AdminTournamentsPage() {
                         <span className="text-xs text-slate-500">{tournament.game}</span>
                       ) : null}
                     </div>
-                    <p className="truncate text-base font-semibold text-white">{tournament.name}</p>
+                    <p className="truncate text-base font-semibold text-white">{tournament.title}</p>
                     <p className="text-xs text-slate-500">
                       /tournaments/{tournament.slug} · команд: {tournament._count.teams} · матчей:{" "}
                       {tournament._count.matches} · старт: {formatDate(tournament.startDate)}
@@ -105,14 +105,23 @@ export default async function AdminTournamentsPage() {
                   </form>
                 </div>
 
-                {tournament.status !== "DRAFT" ? (
+                <div className="mt-3 flex flex-wrap gap-4">
                   <Link
-                    href={`/tournaments/${tournament.slug}`}
-                    className="mt-3 inline-block text-xs text-slate-400 underline-offset-4 transition-colors hover:text-white hover:underline"
+                    href={`/admin/tournaments/${tournament.id}`}
+                    className="inline-block text-xs text-slate-300 underline-offset-4 transition-colors hover:text-white hover:underline"
                   >
-                    Открыть публичную страницу →
+                    Участники и заявки →
                   </Link>
-                ) : null}
+                  {tournament.status !== "DRAFT" ? (
+                    <Link
+                      href={`/tournaments/${tournament.slug}`}
+                      className="inline-block text-xs text-slate-400 underline-offset-4 transition-colors hover:text-white hover:underline"
+                    >
+                      Открыть публичную страницу →
+                    </Link>
+                  ) : null}
+                </div>
+
               </li>
             );
           })}

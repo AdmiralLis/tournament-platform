@@ -51,15 +51,15 @@ export default async function WinnersPage() {
                 <div>
                   <p className="text-xs uppercase tracking-wide text-emerald-400/80">Победитель</p>
                   <p className="mt-1 text-lg font-semibold text-white">{champion.name}</p>
-                  {champion.tag ? (
-                    <p className="text-xs text-slate-500">{champion.tag}</p>
+                  {champion.seed ? (
+                    <p className="text-xs text-slate-500">сид {champion.seed}</p>
                   ) : null}
                 </div>
 
-                {final!.score1 !== null && final!.score2 !== null ? (
+                {final!.scoreA !== null && final!.scoreB !== null ? (
                   <p className="text-sm text-slate-400">
-                    Финал {final!.format}: {final!.team1?.name ?? "—"} {final!.score1} :{" "}
-                    {final!.score2} {final!.team2?.name ?? "—"}
+                    Финал BO{final!.bestOf}: {final!.teamA?.name ?? "—"} {final!.scoreA} :{" "}
+                    {final!.scoreB} {final!.teamB?.name ?? "—"}
                   </p>
                 ) : null}
 
@@ -67,7 +67,7 @@ export default async function WinnersPage() {
                   href={`/tournaments/${tournament.slug}`}
                   className="mt-auto text-sm text-slate-400 transition-colors hover:text-white"
                 >
-                  {tournament.name} →
+                  {tournament.title} →
                 </Link>
               </li>
             );
@@ -90,7 +90,7 @@ export default async function WinnersPage() {
                     href={`/tournaments/${tournament.slug}`}
                     className="min-w-0 flex-1 truncate text-slate-300 transition-colors hover:text-white"
                   >
-                    {tournament.name}
+                    {tournament.title}
                   </Link>
                   <span className="text-xs text-slate-600">
                     {formatDate(tournament.endDate ?? tournament.startDate)}

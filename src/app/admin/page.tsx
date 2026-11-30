@@ -18,21 +18,27 @@ export default async function AdminPage() {
   let drafts = 0;
   let tournamentCount = 0;
   let publicTournaments = 0;
+  let playerCount = 0;
+  let activePlayers = 0;
 
   try {
-    [published, drafts, tournamentCount, publicTournaments] = await Promise.all([
+    [published, drafts, tournamentCount, publicTournaments, playerCount, activePlayers] = await Promise.all([
       prisma.news.count({ where: { status: "PUBLISHED" } }),
       prisma.news.count({ where: { status: "DRAFT" } }),
       prisma.tournament.count(),
       prisma.tournament.count({
-        where: { status: { in: ["REGISTRATION", "ACTIVE", "FINISHED", "CANCELLED"] } },
+        where: { status: { in: ["REGISTRATION", "ONGOING", "ACTIVE", "FINISHED", "CANCELLED"] } },
       }),
+      prisma.player.count(),
+      prisma.player.count({ where: { isActive: true } }),
     ]);
   } catch {
     published = 0;
     drafts = 0;
     tournamentCount = 0;
     publicTournaments = 0;
+    playerCount = 0;
+    activePlayers = 0;
   }
 
   return (
@@ -76,6 +82,19 @@ export default async function AdminPage() {
           </p>
           <p className="mt-3 text-xs text-slate-500">
             Всего в базе: {tournamentCount} · На публике: {publicTournaments}
+          </p>
+        </Link>
+
+        <Link
+          href="/admin/players"
+          className="rounded-xl border border-white/10 bg-[#0f1420] p-5 transition-colors hover:border-white/25"
+        >
+          <h2 className="text-lg font-semibold">Игроки</h2>
+          <p className="mt-1 text-sm text-slate-400">
+            Картотека клуба: ники, позиции, MMR, Telegram и участие в турнирах.
+          </p>
+          <p className="mt-3 text-xs text-slate-500">
+            Всего в базе: {playerCount} · Активных: {activePlayers}
           </p>
         </Link>
 

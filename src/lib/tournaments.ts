@@ -1,65 +1,87 @@
 import { prisma } from "./prisma";
+import {
+  PUBLIC_TOURNAMENT_STATUSES,
+  TOURNAMENT_FORMAT_LABELS,
+  TOURNAMENT_STATUS_LABELS,
+} from "./domain/enums";
 
-/** Статусы турнира, которые вообще можно показывать публике. Черновики скрыты. */
-export const PUBLIC_STATUSES = ["REGISTRATION", "ACTIVE", "FINISHED", "CANCELLED"] as const;
+/**
+ * Статусы, которые видны публике. «Активный» из первой версии схемы
+ * оставлен в списке, чтобы старые записи не исчезли с сайта до переименования.
+ */
+export const PUBLIC_STATUSES = PUBLIC_TOURNAMENT_STATUSES;
 
 type StatusMeta = { label: string; className: string };
 
-const STATUS_META: Record<string, StatusMeta> = {
-  DRAFT: { label: "Черновик", className: "border-white/10 bg-white/5 text-slate-400" },
-  REGISTRATION: {
-    label: "Регистрация открыта",
-    className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
-  },
-  ACTIVE: { label: "Идёт сейчас", className: "border-amber-500/30 bg-amber-500/10 text-amber-300" },
-  FINISHED: { label: "Завершён", className: "border-sky-500/30 bg-sky-500/10 text-sky-300" },
-  CANCELLED: { label: "Отменён", className: "border-rose-500/30 bg-rose-500/10 text-rose-300" },
+const STATUS_CLASS: Record<string, string> = {
+  DRAFT: "border-white/10 bg-white/5 text-slate-400",
+  REGISTRATION: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+  ONGOING: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+  ACTIVE: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+  FINISHED: "border-sky-500/30 bg-sky-500/10 text-sky-300",
+  CANCELLED: "border-rose-500/30 bg-rose-500/10 text-rose-300",
 };
 
 export function statusMeta(status: string): StatusMeta {
-  return STATUS_META[status] ?? { label: status, className: "border-white/10 bg-white/5 text-slate-400" };
+  return {
+    label: TOURNAMENT_STATUS_LABELS[status] ?? status,
+    className: STATUS_CLASS[status] ?? "border-white/10 bg-white/5 text-slate-400",
+  };
 }
-
-const FORMAT_LABELS: Record<string, string> = {
-  SINGLE_ELIMINATION: "Single Elimination",
-  DOUBLE_ELIMINATION: "Double Elimination",
-};
 
 export function formatLabel(format: string): string {
-  return FORMAT_LABELS[format] ?? format;
+  return TOURNAMENT_FORMAT_LABELS[format] ?? format;
 }
 
-/** Турниры для публичного списка: активные, набор и завершённые (без черновиков). */
+/** Серия матча хранится числом карт, показываем как BO3. */
+export function bestOfLabel(bestOf: number): string {
+  return `BO${bestOf}`;
+}
+
+const teamInclude = {
+  members: {
+    include: { player: { include: { roles: { orderBy: { priority: "asc" as const } } } } },
+    orderBy: { joinedAt: "asc" as const },
+  },
+};
+
+const matchInclude = {
+  teamA: true,
+  teamB: true,
+  winner: true,
+};
+
+/** Турниры для публичного списка: без черновиков. */
 export async function listPublicTournaments() {
   return prisma.tournament.findMany({
-    where: { status: { in: [...PUBLIC_STATUSES] } },
+    where: { status: { in: [...PUBLIC_STATUSES] }, isPublic: true },
     orderBy: [{ startDate: "asc" }, { createdAt: "desc" }],
-    include: { _count: { select: { teams: true } } },
+    include: {
+      _count: { select: { teams: true, participants: true } },
+    },
   });
 }
 
 /** Завершённые и отменённые турниры для архива. */
 export async function listArchivedTournaments() {
   return prisma.tournament.findMany({
-    where: { status: { in: ["FINISHED", "CANCELLED"] } },
+    where: { status: { in: ["FINISHED", "CANCELLED"] }, isPublic: true },
     orderBy: [{ endDate: "desc" }, { startDate: "desc" }, { createdAt: "desc" }],
-    include: { _count: { select: { teams: true } } },
+    include: {
+      _count: { select: { teams: true, participants: true } },
+    },
   });
 }
 
-/** Турнир по slug вместе с участниками и всеми матчами сетки. */
+/** Турнир по slug вместе с командами, участниками и матчами. */
 export async function getTournamentBySlug(slug: string) {
   return prisma.tournament.findFirst({
-    where: { slug, status: { in: [...PUBLIC_STATUSES] } },
+    where: { slug, status: { in: [...PUBLIC_STATUSES] }, isPublic: true },
     include: {
-      teams: {
-        include: { team: true },
-        orderBy: [{ seed: "asc" }, { createdAt: "asc" }],
-      },
-      matches: {
-        include: { team1: true, team2: true, winner: true },
-        orderBy: [{ round: "asc" }, { position: "asc" }],
-      },
+      teams: { include: teamInclude, orderBy: [{ seed: "asc" }, { createdAt: "asc" }] },
+      participants: { include: { player: true }, orderBy: { joinedAt: "asc" } },
+      matches: { include: matchInclude, orderBy: [{ round: "asc" }, { slot: "asc" }] },
+      stages: { orderBy: { order: "asc" } },
     },
   });
 }
@@ -88,8 +110,8 @@ export function groupByRound<T extends { round: number }>(matches: T[]) {
 export function roundLabel(round: number, totalRounds: number): string {
   const left = totalRounds - round;
   if (left === 0) return "Финал";
-  if (left === 1) return "1/2 финала";
-  if (left === 2) return "1/4 финала";
+  if (left === 1) return "Полуфинал";
+  if (left === 2) return "Четвертьфинал";
   return `Раунд ${round}`;
 }
 
@@ -99,16 +121,13 @@ export async function listWinners() {
     where: { status: "FINISHED" },
     orderBy: [{ endDate: "desc" }, { startDate: "desc" }, { createdAt: "desc" }],
     include: {
-      teams: { include: { team: true } },
-      matches: {
-        include: { team1: true, team2: true, winner: true },
-        orderBy: [{ round: "desc" }, { position: "desc" }],
-      },
+      teams: { include: teamInclude },
+      matches: { include: matchInclude, orderBy: [{ round: "desc" }, { slot: "desc" }] },
     },
   });
 
   return tournaments.map((tournament) => {
-    // Финальный матч — тот, у которого нет следующего (nextMatchId), либо последний по сетке.
+    // Финальный матч — тот, у которого нет следующего, либо последний по сетке.
     const final = tournament.matches.find((match) => !match.nextMatchId) ?? tournament.matches[0] ?? null;
     return { tournament, final };
   });

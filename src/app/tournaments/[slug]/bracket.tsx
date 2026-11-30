@@ -1,38 +1,48 @@
 import { roundLabel } from "@/lib/tournaments";
+import { MATCH_STATUS } from "@/lib/domain/enums";
 
-export type BracketTeamView = { id: string; name: string; tag: string | null };
+export type BracketTeamView = { id: string; name: string };
 
 export type BracketMatchView = {
   id: string;
   round: number;
-  position: number;
-  format: string;
-  score1: number | null;
-  score2: number | null;
-  team1: BracketTeamView | null;
-  team2: BracketTeamView | null;
-  winner: { id: string } | null;
+  slot: number;
+  isLosers: boolean;
+  bestOf: number;
+  scoreA: number | null;
+  scoreB: number | null;
+  status: string;
+  slotALabel: string | null;
+  slotBLabel: string | null;
+  teamA: BracketTeamView | null;
+  teamB: BracketTeamView | null;
+  winnerId: string | null;
 };
 
 function TeamRow({
   team,
+  label,
   score,
   isWinner,
   isLoser,
+  isVoid,
 }: {
   team: BracketTeamView | null;
+  label: string | null;
   score: number | null;
   isWinner: boolean;
   isLoser: boolean;
+  isVoid: boolean;
 }) {
+  const placeholder = label ?? "Ожидание";
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className={`flex items-center justify-between gap-3 ${isVoid ? "opacity-50" : ""}`}>
       <span
         className={`truncate text-sm ${
           team ? (isLoser ? "text-slate-500" : "text-white") : "text-slate-600 italic"
         }`}
       >
-        {team ? team.name : "Ожидание"}
+        {team ? team.name : placeholder}
       </span>
       <span
         className={`w-6 shrink-0 rounded text-center text-sm tabular-nums ${
@@ -69,27 +79,34 @@ export function Bracket({
               {roundLabel(round, totalRounds)}
             </h3>
             {items.map((match) => {
-              const winnerId = match.winner?.id ?? null;
+              const isVoid = match.status === MATCH_STATUS.VOID;
               return (
                 <div
                   key={match.id}
-                  className="space-y-1 rounded-lg border border-white/10 bg-[#0f1420] px-3 py-2"
+                  className={`space-y-1 rounded-lg border px-3 py-2 ${
+                    isVoid ? "border-white/5 bg-[#0d1119]" : "border-white/10 bg-[#0f1420]"
+                  }`}
                 >
                   <TeamRow
-                    team={match.team1}
-                    score={match.score1}
-                    isWinner={!!winnerId && match.team1?.id === winnerId}
-                    isLoser={!!winnerId && !!match.team1 && match.team1.id !== winnerId}
+                    team={match.teamA}
+                    label={match.slotALabel}
+                    score={match.scoreA}
+                    isWinner={!!match.winnerId && match.teamA?.id === match.winnerId}
+                    isLoser={!!match.winnerId && !!match.teamA && match.teamA.id !== match.winnerId}
+                    isVoid={isVoid}
                   />
                   <div className="border-t border-white/5" />
                   <TeamRow
-                    team={match.team2}
-                    score={match.score2}
-                    isWinner={!!winnerId && match.team2?.id === winnerId}
-                    isLoser={!!winnerId && !!match.team2 && match.team2.id !== winnerId}
+                    team={match.teamB}
+                    label={match.slotBLabel}
+                    score={match.scoreB}
+                    isWinner={!!match.winnerId && match.teamB?.id === match.winnerId}
+                    isLoser={!!match.winnerId && !!match.teamB && match.teamB.id !== match.winnerId}
+                    isVoid={isVoid}
                   />
-                  <div className="pt-0.5 text-[10px] uppercase tracking-wide text-slate-600">
-                    {match.format}
+                  <div className="flex items-center justify-between pt-0.5 text-[10px] uppercase tracking-wide text-slate-600">
+                    <span>BO{match.bestOf}</span>
+                    {isVoid ? <span className="text-rose-400/70">Отменён</span> : null}
                   </div>
                 </div>
               );
